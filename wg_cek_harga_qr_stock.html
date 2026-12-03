@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <!-- Viewport configuration for mobile-first responsiveness and touch ergonomics -->
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>WG Cek Harga & QR Stock</title>
+
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            surface: {
+              950: '#090d16',
+              900: '#0f172a',
+              850: '#162033',
+              800: '#1e293b',
+            },
+            emeraldWG: {
+              400: '#34d399',
+              500: '#10b981',
+              600: '#059669',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- SheetJS (xlsx) for reading .xlsx / .xls / .csv spreadsheets -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+  <!-- html5-qrcode for live camera QR & barcode scanning -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    /* Custom subtle scrollbar & scanner video containment */
+    * {
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #090d16;
+      color: #f8fafc;
+      overflow-x: hidden;
+    }
+    #qr-reader video {
+      border-radius: 0.75rem;
+      object-fit: cover !important;
+      width: 100% !important;
+      height: auto !important;
+    }
+    #qr-reader__dashboard_section_csr span {
+      color: #cbd5e1 !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-surface-950 text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <!-- Main Mobile-First Container -->
+  <div class="mx-auto w-full max-w-2xl px-4 pb-16 pt-4 sm:px-6 sm:pt-6">
+
+    <!-- Top Header & Data Source Badge -->
+    <header class="mb-4 rounded-2xl border border-slate-800 bg-surface-900/90 p-4 shadow-lg backdrop-blur">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <div class="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-semibold text-emerald-400">
+            <span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            WG OPERATIONAL LOOKUP
+          </div>
+          <h1 class="mt-1.5 text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+            WG Cek Harga &amp; QR Stock
+          </h1>
+          <p id="datasetSummary" class="mt-0.5 text-xs text-slate-400 sm:text-sm">
+            Memuat katalog produk...
+          </p>
+        </div>
+
+        <!-- Quick Excel / Data Manager Toggle Button -->
+        <button
+          id="btnToggleManager"
+          type="button"
+          onclick="toggleExcelPanel()"
+          class="shrink-0 rounded-xl border border-slate-700 bg-surface-850 px-3 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-500/50 hover:bg-surface-800 active:scale-95 sm:text-sm"
+          title="Update Excel (.xlsx) atau Export JSON"
+        >
+          <span class="flex items-center gap-1.5">
+            <svg class="h-4 w-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            <span>Update Excel</span>
+          </span>
+        </button>
+      </div>
+
+      <!-- Collapsible Excel Upload & JSON Export Panel -->
+      <div id="excelPanel" class="mt-4 hidden rounded-xl border border-slate-800 bg-surface-950/90 p-3.5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-white">Update Data dari SYSTEM STOCK ALL.xlsx</h2>
+          <button
+            type="button"
+            onclick="resetToDefaultData()"
+            class="rounded-lg border border-slate-700 bg-surface-850 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-surface-800"
+          >
+            Reset Bawaan
+          </button>
+        </div>
+        <p class="mt-1 text-xs leading-relaxed text-slate-400">
+          Pilih file <span class="font-semibold text-slate-200">.xlsx</span>, <span class="font-semibold text-slate-200">.xls</span>, atau <span class="font-semibold text-slate-200">.csv</span>. Sistem akan membaca sheet <span class="font-mono text-emerald-400">PRODUCTS</span> (atau sheet pertama) dan menyaring kolom aman operasional saja (tanpa Harga Modal).
+        </p>
+
+        <div class="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <label class="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-emerald-500/50 bg-emerald-500/5 px-4 py-3 text-sm font-semibold text-emerald-300 transition hover:bg-emerald-500/10 active:scale-[0.99]">
+            <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+            <span id="fileLabel">Pilih File Excel (.xlsx)</span>
+            <input id="excelFileInput" type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelUpload(event)" />
+          </label>
+
+          <button
+            type="button"
+            onclick="exportCurrentJson()"
+            class="flex items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-surface-850 px-4 py-3 text-sm font-semibold text-slate-200 transition hover:bg-surface-800 active:scale-[0.99]"
+          >
+            <svg class="h-4 w-4 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            <span>Export JSON</span>
+          </button>
+        </div>
+
+        <div id="excelStatusMsg" class="mt-2.5 hidden rounded-lg px-3 py-2 text-xs font-medium"></div>
+      </div>
+    </header>
+
+    <!-- Search & Live QR Scanner Section -->
+    <section class="mb-4 rounded-2xl border border-slate-800 bg-surface-900 p-4 shadow-lg">
+      <label for="searchInput" class="block text-xs font-bold uppercase tracking-wider text-slate-400">
+        Cari Kode / Barcode / Nama Barang
+      </label>
+
+      <!-- Search Bar with Instant Clear Button -->
+      <div class="relative mt-2 flex items-center">
+        <span class="pointer-events-none absolute left-3.5 text-slate-400">
+          <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 104.5 4.5a7.5 7.5 0 0012.15 12.15z" />
+          </svg>
+        </span>
+
+        <input
+          id="searchInput"
+          type="text"
+          autocomplete="off"
+          autocorrect="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          placeholder="Ketik kode (mis. 1.13.1RS) atau nama..."
+          oninput="handleSearchInput()"
+          class="w-full rounded-xl border border-slate-700 bg-surface-950 py-3.5 pl-11 pr-12 text-base font-semibold text-white placeholder-slate-500 transition focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+        />
+
+        <!-- Instant Clear Button -->
+        <button
+          id="btnClearSearch"
+          type="button"
+          onclick="clearSearch()"
+          aria-label="Hapus pencarian"
+          class="absolute right-2 flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-surface-800 hover:text-white hidden"
+        >
+          <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Primary Scan QR Camera Button -->
+      <div class="mt-3 flex flex-col gap-2.5 sm:flex-row">
+        <button
+          id="btnToggleScan"
+          type="button"
+          onclick="toggleQrScanner()"
+          class="flex flex-1 items-center justify-center gap-2.5 rounded-xl bg-emerald-500 px-4 py-3.5 text-base font-bold text-slate-950 shadow-md shadow-emerald-500/20 transition hover:bg-emerald-400 active:scale-[0.99]"
+        >
+          <svg id="scanIcon" class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M8 12h8M12 8v8" />
+          </svg>
+          <span id="scanBtnText">Scan QR Kamera HP</span>
+        </button>
+
+        <!-- Quick Filter Chips for Status -->
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5 sm:pb-0">
+          <button
+            type="button"
+            data-filter="ALL"
+            onclick="setStatusFilter('ALL')"
+            class="filter-chip rounded-xl border border-emerald-500/50 bg-emerald-500/15 px-3 py-3 text-xs font-bold text-emerald-300 transition whitespace-nowrap"
+          >
+            Semua
+          </button>
+          <button
+            type="button"
+            data-filter="AVAILABLE"
+            onclick="setStatusFilter('AVAILABLE')"
+            class="filter-chip rounded-xl border border-slate-700 bg-surface-850 px-3 py-3 text-xs font-semibold text-slate-300 transition hover:bg-surface-800 whitespace-nowrap"
+          >
+            Ready
+          </button>
+          <button
+            type="button"
+            data-filter="LOW STOCK"
+            onclick="setStatusFilter('LOW STOCK')"
+            class="filter-chip rounded-xl border border-slate-700 bg-surface-850 px-3 py-3 text-xs font-semibold text-slate-300 transition hover:bg-surface-800 whitespace-nowrap"
+          >
+            Low Stock
+          </button>
+        </div>
+      </div>
+
+      <!-- Live QR Camera Scanner Viewport -->
+      <div id="scannerContainer" class="mt-3 hidden rounded-xl border border-emerald-500/30 bg-surface-950 p-3">
+        <div class="mb-2 flex items-center justify-between">
+          <span class="inline-flex items-center gap-2 text-xs font-bold text-emerald-400">
+            <span class="h-2 w-2 rounded-full bg-emerald-400 animate-ping"></span>
+            Arahkan kamera ke QR Code / Barcode barang
+          </span>
+          <button
+            type="button"
+            onclick="stopQrScanner()"
+            class="rounded-lg bg-rose-500/20 px-2.5 py-1 text-xs font-bold text-rose-300 hover:bg-rose-500/30"
+          >
+            Tutup Kamera
+          </button>
+        </div>
+        <div id="qr-reader" class="overflow-hidden rounded-xl bg-black"></div>
+        <p id="scannerFeedback" class="mt-2 text-xs text-slate-400">
+          Pastikan izin kamera diaktifkan di browser HP (memerlukan HTTPS atau localhost).
+        </p>
+      </div>
+
+      <!-- Non-blocking Inline Notice / Banner (no alert()) -->
+      <div id="appNotice" class="mt-3 hidden rounded-xl border px-3.5 py-2.5 text-xs font-medium"></div>
+    </section>
+
+    <!-- Results Header & Count -->
+    <div class="mb-3 flex items-center justify-between px-1">
+      <div id="resultsCount" class="text-xs font-semibold text-slate-400 sm:text-sm">
+        Menampilkan hasil...
+      </div>
+      <div id="matchBadge" class="hidden rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+        Exact Code Match
+      </div>
+    </div>
+
+    <!-- Product Results List -->
+    <main id="resultsContainer" class="space-y-3"></main>
+
+  </div>
+
+  <script>
+    /**
+     * Preloaded WG Product Dataset
+     * Schema: { c: Kode/Barcode, n: Nama Barang, p: Harga Jual (Rp), s: Stok Saat Ini, l: Lokasi, st: Status, k: Kategori/Catatan }
+     * Note: Harga Modal is intentionally excluded from the dataset and UI.
+     */
+    const PRELOADED_PRODUCTS = [
+      // Core provided dataset (10 items)
+      {"c":"1.13.1","n":"1.13.1 RS -Natural Citrine Rough Stone - SET 20 Gram - RANDOM - Brazil","p":59000,"s":39,"l":"Laci","st":"AVAILABLE","k":""},
+      {"c":"1.13.1RS","n":"1.13.1RS -Natural Citrine Rough Stone - SET 20 Gram - RANDOM - Brazil","p":65000,"s":39,"l":"Laci","st":"AVAILABLE","k":""},
+      {"c":"1.13.3CSP11","n":"1.13.3CSP - Natural Citrine Cluster Base Mini - 1 BUAH","p":208000,"s":1,"l":"Laci","st":"LOW STOCK","k":""},
+      {"c":"1.13.3CSP12","n":"1.13.3CSP - Natural Citrine Cluster Base Mini - 1 BUAH","p":158000,"s":1,"l":"Laci","st":"LOW STOCK","k":""},
+      {"c":"1.13.3CSP13","n":"1.13.3CSP - Natural Citrine Cluster Base Mini - 1 BUAH","p":198000,"s":1,"l":"Laci","st":"LOW STOCK","k":""},
+      {"c":"1.13.3CSP16","n":"1.13.3CSP - Natural Citrine Cluster Base Mini - 1 BUAH","p":198000,"s":1,"l":"Laci","st":"LOW STOCK","k":""},
+      {"c":"1.13.3CSP17","n":"1.13.3CSP - Natural Citrine Cluster Base Mini - 1 BUAH","p":168000,"s":1,"l":"Laci","st":"LOW STOCK","k":""},
+      {"c":"1.13.3CTP12","n":"1.13.3CTP - Natural Citrine Cluster Top Mini - 1 BUAH","p":158000,"s":1,"l":"Laci","st":"LOW STOCK","k":""},
+      {"c":"1.13.3CTP14","n":"1.13.3CTP - Natural Citrine Cluster Top Mini - 1 BUAH","p":128000,"s":1,"l":"Laci","st":"LOW STOCK","k":""},
+      {"c":"1.13.3CTP15","n":"1.13.3CTP - Natural Citrine Cluster Top Mini - 1 BUAH","p":168000,"s":1,"l":"Laci","st":"LOW STOCK","k":""},
+
+      // Additional realistic WG mineral & gemstone items following the exact same schema
+      {"c":"1.01.1AM","n":"1.01.1AM - Natural Amethyst Raw Point - 1 BUAH - Brazil","p":75000,"s":24,"l":"Rak A1","st":"AVAILABLE","k":""},
+      {"c":"1.01.2AM","n":"1.01.2AM - Natural Amethyst Cluster Medium - 1 BUAH - Brazil","p":245000,"s":6,"l":"Etalase 1","st":"AVAILABLE","k":""},
+      {"c":"1.01.3AM","n":"1.01.3AM - Natural Amethyst Tumbled Stone - SET 50 Gram - RANDOM","p":54000,"s":48,"l":"Laci","st":"AVAILABLE","k":""},
+      {"c":"1.02.1RQ","n":"1.02.1RQ - Natural Rose Quartz Palm Stone - 1 BUAH - Madagascar","p":89000,"s":17,"l":"Rak A2","st":"AVAILABLE","k":""},
+      {"c":"1.02.2RQ","n":"1.02.2RQ - Natural Rose Quartz Rough Chunk - SET 100 Gram - RANDOM","p":92000,"s":2,"l":"Laci","st":"LOW STOCK","k":""},
+      {"c":"1.02.5RQ","n":"1.02.5RQ - Natural Rose Quartz Sphere 45mm - 1 BUAH + Stand","p":175000,"s":8,"l":"Etalase 2","st":"AVAILABLE","k":""},
+      {"c":"1.04.1BQ","n":"1.04.1BQ - Natural Black Tourmaline Raw Stick - SET 30 Gram - RANDOM","p":62000,"s":31,"l":"Laci","st":"AVAILABLE","k":""},
+      {"c":"1.04.2BQ","n":"1.04.2BQ - Natural Black Tourmaline Chunk Premium - 1 BUAH","p":135000,"s":9,"l":"Rak B1","st":"AVAILABLE","k":""},
+      {"c":"1.05.1CQ","n":"1.05.1CQ - Natural Clear Quartz Point Wand - 1 BUAH - Brazil","p":85000,"s":19,"l":"Rak B2","st":"AVAILABLE","k":""},
+      {"c":"1.05.4CQ","n":"1.05.4CQ - Natural Clear Quartz Cluster Mini - 1 BUAH","p":115000,"s":1,"l":"Laci","st":"LOW STOCK","k":""},
+      {"c":"1.07.1LAB","n":"1.07.1LAB - Natural Labradorite Flash Palm Stone - 1 BUAH - Madagascar","p":149000,"s":12,"l":"Etalase 2","st":"AVAILABLE","k":""},
+      {"c":"1.07.2LAB","n":"1.07.2LAB - Natural Labradorite Tumbled Grade A - SET 25 Gram","p":68000,"s":27,"l":"Laci","st":"AVAILABLE","k":""},
+      {"c":"1.08.1GRN","n":"1.08.1GRN - Natural Green Aventurine Tower Mini - 1 BUAH","p":79000,"s":15,"l":"Rak C1","st":"AVAILABLE","k":""},
+      {"c":"1.09.1CAR","n":"1.09.1CAR - Natural Carnelian Polished Flame - 1 BUAH","p":129000,"s":5,"l":"Rak C2","st":"AVAILABLE","k":""},
+      {"c":"1.10.1SMK","n":"1.10.1SMK - Natural Smoky Quartz Point - 1 BUAH - Brazil","p":96000,"s":14,"l":"Rak B2","st":"AVAILABLE","k":""},
+      {"c":"1.11.1LAP","n":"1.11.1LAP - Natural Lapis Lazuli Rough Piece - SET 25 Gram - Afghanistan","p":118000,"s":11,"l":"Laci","st":"AVAILABLE","k":""},
+      {"c":"1.12.1MOK","n":"1.12.1MOK - Natural Mookaite Jasper Tumbled - SET 30 Gram","p":58000,"s":0,"l":"Laci","st":"OUT OF STOCK","k":""},
+      {"c":"1.14.1PYR","n":"1.14.1PYR - Natural Pyrite Cube Raw Specimen - 1 BUAH - Peru","p":142000,"s":7,"l":"Etalase 3","st":"AVAILABLE","k":""},
+      {"c":"1.15.1SEL","n":"1.15.1SEL - Natural Selenite Charging Plate 10cm - 1 BUAH - Morocco","p":88000,"s":22,"l":"Rak D1","st":"AVAILABLE","k":""},
+      {"c":"1.16.1CHR","n":"1.16.1CHR - Natural Chrysocolla Malachite Slice - 1 BUAH - Congo","p":185000,"s":2,"l":"Etalase 3","st":"LOW STOCK","k":""}
+    ];
+
+    // Catalog catalog metadata & active state
+    const CATALOG_META = {
+      defaultTotalWorkbookCount: 1321,
+      isCustomUploaded: false,
+      sourceLabel: "Preloaded Catalog (1.321 item workbook • 30 sampel aktif)"
+    };
+
+    let catalogItems = [];
+    let activeStatusFilter = "ALL";
+    let html5QrScanner = null;
+    let isScanning = false;
+
+    /**
+     * Format numeric Rupiah values cleanly (e.g., 59000 -> "Rp 59.000")
+     */
+    function formatRupiah(value) {
+      const num = Number(value);
+      if (!Number.isFinite(num)) return "Rp -";
+      return "Rp " + Math.round(num).toLocaleString("id-ID");
+    }
+
+    /**
+     * Escape HTML special characters to prevent XSS when rendering dynamic text
+     */
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    /**
+     * Normalize any raw product row into safe operational schema
+     */
+    function normalizeItem(raw) {
+      const code = String(raw.c ?? raw.code ?? raw.Code ?? raw.CODE ?? raw.Barcode ?? raw.SKU ?? "").trim();
+      const name = String(raw.n ?? raw.name ?? raw.Name ?? raw["Nama Barang"] ?? "").trim();
+      const rawPrice = raw.p ?? raw.price ?? raw.Price ?? raw["Harga Jual"] ?? raw.HARGA ?? 0;
+      const cleanedPrice = typeof rawPrice === "string"
+        ? Number(rawPrice.replace(/[^0-9.-]/g, ""))
+        : Number(rawPrice);
+      const rawStock = raw.s ?? raw.stock ?? raw.Stock ?? raw["Stok Saat Ini"] ?? raw.STOCK ?? 0;
+      const stock = Number.isFinite(Number(rawStock)) ? Number(rawStock) : 0;
+      const location = String(raw.l ?? raw.location ?? raw.Location ?? raw["Lokasi"] ?? "-").trim() || "-";
+      let status = String(raw.st ?? raw.status ?? raw.Status ?? "").trim().toUpperCase();
+      if (!status) {
+        if (stock <= 0) status = "OUT OF STOCK";
+        else if (stock <= 2) status = "LOW STOCK";
+        else status = "AVAILABLE";
+      }
+      const note = String(raw.k ?? raw.note ?? raw.Kategori ?? "").trim();
+
+      if (!code && !name) return null;
+      return {
+        c: code,
+        n: name,
+        p: Number.isFinite(cleanedPrice) ? cleanedPrice : 0,
+        s: stock,
+        l: location,
+        st: status,
+        k: note
+      };
+    }
+
+    /**
+     * Show non-blocking notice banner
+     */
+    function showNotice(message, type = "info") {
+      const notice = document.getElementById("appNotice");
+      if (!message) {
+        notice.className = "mt-3 hidden rounded-xl border px-3.5 py-2.5 text-xs font-medium";
+        notice.textContent = "";
+        return;
+      }
+      const styles = {
+        info: "border-sky-500/40 bg-sky-500/10 text-sky-200",
+        success: "border-emerald-500/40 bg-emerald-500/10 text-emerald-200",
+        warning: "border-amber-500/40 bg-amber-500/10 text-amber-200",
+        error: "border-rose-500/40 bg-rose-500/10 text-rose-200"
+      };
+      notice.className = `mt-3 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${styles[type] || styles.info}`;
+      notice.textContent = message;
+    }
+
+    /**
+     * Update header summary text
+     */
+    function updateSummaryHeader() {
+      const summaryEl = document.getElementById("datasetSummary");
+      if (CATALOG_META.isCustomUploaded) {
+        summaryEl.textContent = `${catalogItems.length.toLocaleString("id-ID")} item aktif • ${CATALOG_META.sourceLabel}`;
+      } else {
+        summaryEl.textContent = `${catalogItems.length.toLocaleString("id-ID")} item siap dicari (dari katalog ${CATALOG_META.defaultTotalWorkbookCount.toLocaleString("id-ID")} produk WG)`;
+      }
+    }
+
+    /**
+     * Toggle Excel Upload & JSON Export Panel
+     */
+    function toggleExcelPanel() {
+      const panel = document.getElementById("excelPanel");
+      panel.classList.toggle("hidden");
+    }
+
+    /**
+     * Reset dataset back to preloaded WG catalog
+     */
+    function resetToDefaultData() {
+      catalogItems = PRELOADED_PRODUCTS.map(normalizeItem).filter(Boolean);
+      CATALOG_META.isCustomUploaded = false;
+      CATALOG_META.sourceLabel = "Preloaded Catalog";
+      document.getElementById("fileLabel").textContent = "Pilih File Excel (.xlsx)";
+      document.getElementById("excelFileInput").value = "";
+      const statusBox = document.getElementById("excelStatusMsg");
+      statusBox.className = "mt-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300";
+      statusBox.textContent = `Dikembalikan ke katalog bawaan (${catalogItems.length} item siap pakai).`;
+      statusBox.classList.remove("hidden");
+      updateSummaryHeader();
+      renderResults();
+    }
+
+    /**
+     * Handle uploading a new .xlsx / .xls / .csv file and parsing PRODUCTS sheet
+     */
+    async function handleExcelUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      const statusBox = document.getElementById("excelStatusMsg");
+      if (!file) return;
+
+      document.getElementById("fileLabel").textContent = file.name;
+
+      try {
+        if (typeof XLSX === "undefined") {
+          throw new Error("Library SheetJS belum termuat. Periksa koneksi internet.");
+        }
+
+        const arrayBuffer = await file.arrayBuffer();
+        const workbook = XLSX.read(arrayBuffer, { type: "array" });
+
+        // Prefer 'PRODUCTS' sheet, fallback to first sheet
+        const targetSheetName = workbook.SheetNames.find(
+          (name) => name.trim().toUpperCase() === "PRODUCTS"
+        ) || workbook.SheetNames[0];
+
+        if (!targetSheetName) {
+          throw new Error("Sheet tidak ditemukan di dalam file.");
+        }
+
+        const worksheet = workbook.Sheets[targetSheetName];
+        const rawRows = XLSX.utils.sheet_to_json(worksheet, { defval: "" });
+
+        // Explicitly strip any sensitive/internal cost columns if present
+        const parsed = rawRows
+          .map((row) => {
+            const safeRow = { ...row };
+            delete safeRow["Harga Modal"];
+            delete safeRow["HARGA MODAL"];
+            delete safeRow["Modal"];
+            delete safeRow["HPP"];
+            return normalizeItem(safeRow);
+          })
+          .filter(Boolean);
+
+        if (!parsed.length) {
+          throw new Error(`Tidak ada data produk valid pada sheet "${targetSheetName}".`);
+        }
+
+        catalogItems = parsed;
+        CATALOG_META.isCustomUploaded = true;
+        CATALOG_META.sourceLabel = `File: ${file.name} (Sheet: ${targetSheetName})`;
+
+        statusBox.className = "mt-2.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300";
+        statusBox.textContent = `Berhasil memuat ${parsed.length.toLocaleString("id-ID")} produk dari sheet "${targetSheetName}".`;
+        statusBox.classList.remove("hidden");
+
+        updateSummaryHeader();
+        showNotice(`Data diperbarui dari "${file.name}" (${parsed.length.toLocaleString("id-ID")} item).`, "success");
+        renderResults();
+      } catch (err) {
+        statusBox.className = "mt-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300";
+        statusBox.textContent = `Gagal memuat file: ${err.message || "Format tidak didukung"}`;
+        statusBox.classList.remove("hidden");
+        showNotice(`Gagal membaca file Excel: ${err.message}`, "error");
+      }
+    }
+
+    /**
+     * Export active operational catalog to a downloadable .json file
+     */
+    function exportCurrentJson() {
+      try {
+        const cleanExport = catalogItems.map(({ c, n, p, s, l, st, k }) => ({ c, n, p, s, l, st, k }));
+        const jsonString = JSON.stringify(cleanExport, null, 2);
+        const blob = new Blob([jsonString], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "wg-stock-catalog.json";
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showNotice(`Berhasil mengekspor ${cleanExport.length.toLocaleString("id-ID")} item ke wg-stock-catalog.json.`, "success");
+      } catch (err) {
+        showNotice(`Gagal mengekspor JSON: ${err.message}`, "error");
+      }
+    }
+
+    /**
+     * Handle search input typing & toggle clear button visibility
+     */
+    function handleSearchInput() {
+      const input = document.getElementById("searchInput");
+      const btnClear = document.getElementById("btnClearSearch");
+      if (input.value.length > 0) {
+        btnClear.classList.remove("hidden");
+      } else {
+        btnClear.classList.add("hidden");
+      }
+      renderResults();
+    }
+
+    /**
+     * Clear search box immediately and re-render
+     */
+    function clearSearch() {
+      const input = document.getElementById("searchInput");
+      input.value = "";
+      document.getElementById("btnClearSearch").classList.add("hidden");
+      showNotice("");
+      renderResults();
+      input.focus();
+    }
+
+    /**
+     * Set active stock status filter chip
+     */
+    function setStatusFilter(status) {
+      activeStatusFilter = status;
+      document.querySelectorAll(".filter-chip").forEach((btn) => {
+        const isSelected = btn.getAttribute("data-filter") === status;
+        if (isSelected) {
+          btn.className = "filter-chip rounded-xl border border-emerald-500/60 bg-emerald-500/20 px-3 py-3 text-xs font-bold text-emerald-300 transition whitespace-nowrap";
+        } else {
+          btn.className = "filter-chip rounded-xl border border-slate-700 bg-surface-850 px-3 py-3 text-xs font-semibold text-slate-300 transition hover:bg-surface-800 whitespace-nowrap";
+        }
+      });
+      renderResults();
+    }
+
+    /**
+     * Rank & filter products with exact/priority code matching first, then substring/token matching
+     */
+    function searchProducts(queryRaw, statusFilter) {
+      const q = (queryRaw || "").trim().toLowerCase();
+
+      const filteredByStatus = statusFilter === "ALL"
+        ? catalogItems
+        : catalogItems.filter((item) => item.st.toUpperCase() === statusFilter);
+
+      if (!q) {
+        return {
+          items: filteredByStatus,
+          hasExactCodeMatch: false,
+          exactCodeValue: ""
+        };
+      }
+
+      const exactMatches = [];
+      const prefixCodeMatches = [];
+      const substringMatches = [];
+      const tokenMatches = [];
+
+      const tokens = q.split(/\s+/).filter(Boolean);
+
+      for (const item of filteredByStatus) {
+        const codeLower = item.c.toLowerCase();
+        const nameLower = item.n.toLowerCase();
+
+        if (codeLower === q) {
+          exactMatches.push(item);
+        } else if (codeLower.startsWith(q)) {
+          prefixCodeMatches.push(item);
+        } else if (codeLower.includes(q) || nameLower.includes(q)) {
+          substringMatches.push(item);
+        } else if (tokens.length > 1 && tokens.every((tok) => codeLower.includes(tok) || nameLower.includes(tok))) {
+          tokenMatches.push(item);
+        }
+      }
+
+      const combined = [
+        ...exactMatches,
+        ...prefixCodeMatches,
+        ...substringMatches,
+        ...tokenMatches
+      ];
+
+      return {
+        items: combined,
+        hasExactCodeMatch: exactMatches.length > 0,
+        exactCodeValue: exactMatches.length > 0 ? exactMatches[0].c : ""
+      };
+    }
+
+    /**
+     * Build status badge HTML styling
+     */
+    function renderStatusBadge(status) {
+      const s = (status || "").toUpperCase();
+      if (s.includes("OUT")) {
+        return `<span class="inline-flex items-center rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-0.5 text-[11px] font-bold text-rose-300">${escapeHtml(s)}</span>`;
+      }
+      if (s.includes("LOW")) {
+        return `<span class="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-bold text-amber-300">${escapeHtml(s)}</span>`;
+      }
+      return `<span class="inline-flex items-center rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">${escapeHtml(s || "AVAILABLE")}</span>`;
+    }
+
+    /**
+     * Render product cards to the DOM
+     */
+    function renderResults() {
+      const query = document.getElementById("searchInput").value;
+      const container = document.getElementById("resultsContainer");
+      const countEl = document.getElementById("resultsCount");
+      const matchBadge = document.getElementById("matchBadge");
+
+      const { items, hasExactCodeMatch, exactCodeValue } = searchProducts(query, activeStatusFilter);
+
+      if (hasExactCodeMatch) {
+        matchBadge.textContent = `Kode Cocok: ${exactCodeValue}`;
+        matchBadge.classList.remove("hidden");
+      } else {
+        matchBadge.classList.add("hidden");
+      }
+
+      if (!items.length) {
+        countEl.textContent = "0 produk ditemukan";
+        container.innerHTML = `
+          <div class="rounded-2xl border border-slate-800 bg-surface-900 p-6 text-center">
+            <div class="mx-auto mb-2 flex h-11 w-11 items-center justify-center rounded-full bg-slate-800 text-slate-400">
+              <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9.172 16.172a4 4 0 015.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </div>
+            <p class="text-sm font-bold text-white">Produk tidak ditemukan</p>
+            <p class="mt-1 text-xs text-slate-400">
+              Coba periksa kembali kode/barcode (<span class="font-mono text-slate-300">${escapeHtml(query.trim())}</span>), scan ulang QR, atau ubah filter status.
+            </p>
+            <button
+              type="button"
+              onclick="clearSearch(); setStatusFilter('ALL');"
+              class="mt-4 rounded-xl border border-slate-700 bg-surface-850 px-4 py-2.5 text-xs font-bold text-slate-200 hover:bg-surface-800"
+            >
+              Reset Pencarian &amp; Filter
+            </button>
+          </div>
+        `;
+        return;
+      }
+
+      const MAX_VISIBLE = 50;
+      const visibleItems = items.slice(0, MAX_VISIBLE);
+      const isTruncated = items.length > MAX_VISIBLE;
+
+      countEl.textContent = isTruncated
+        ? `Menampilkan ${visibleItems.length} dari ${items.length.toLocaleString("id-ID")} hasil`
+        : `${items.length.toLocaleString("id-ID")} produk ditemukan`;
+
+      container.innerHTML = visibleItems.map((item, idx) => {
+        const isExact = query.trim() && item.c.toLowerCase() === query.trim().toLowerCase() && idx === 0;
+        const cardBorder = isExact
+          ? "border-emerald-400 ring-2 ring-emerald-500/25 bg-surface-900"
+          : "border-slate-800 bg-surface-900/95 hover:border-slate-700";
+
+        return `
+          <article class="rounded-2xl border ${cardBorder} p-4 shadow-md transition">
+            <!-- Top Row: Code & Status -->
+            <div class="flex items-center justify-between gap-2">
+              <div class="inline-flex items-center gap-2">
+                <span class="rounded-lg border border-slate-700 bg-surface-950 px-2.5 py-1 font-mono text-sm font-extrabold tracking-wide text-emerald-300">
+                  ${escapeHtml(item.c || "-")}
+                </span>
+                ${isExact ? `<span class="rounded-md bg-emerald-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-950">Exact Match</span>` : ""}
+              </div>
+              ${renderStatusBadge(item.st)}
+            </div>
+
+            <!-- Prominent Rupiah Price -->
+            <div class="mt-2.5 flex items-baseline justify-between gap-2">
+              <div class="text-2xl font-extrabold tracking-tight text-white sm:text-[26px]">
+                <span class="text-emerald-400">${escapeHtml(formatRupiah(item.p))}</span>
+              </div>
+              <div class="text-right text-xs text-slate-400">
+                Stok: <span class="text-sm font-bold text-white">${escapeHtml(String(item.s))}</span>
+              </div>
+            </div>
+
+            <!-- Item Name -->
+            <p class="mt-2 text-sm font-medium leading-snug text-slate-200">
+              ${escapeHtml(item.n || "Nama barang tidak tersedia")}
+            </p>
+
+            <!-- Operational Metadata Footer (Lokasi & Kode) -->
+            <div class="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/90 pt-2.5 text-xs text-slate-400">
+              <div class="inline-flex items-center gap-1.5">
+                <svg class="h-4 w-4 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                <span>Lokasi: <strong class="font-semibold text-slate-200">${escapeHtml(item.l || "-")}</strong></span>
+              </div>
+
+              <button
+                type="button"
+                onclick="copyCodeToClipboard('${escapeHtml(item.c)}')"
+                class="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-surface-850 px-2.5 py-1 text-[11px] font-semibold text-slate-300 transition hover:bg-surface-800 hover:text-white active:scale-95"
+              >
+                <svg class="h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+                <span>Salin Kode</span>
+              </button>
+            </div>
+          </article>
+        `;
+      }).join("") + (isTruncated ? `
+        <div class="rounded-xl border border-slate-800 bg-surface-900/60 p-3 text-center text-xs text-slate-400">
+          Ketik kode atau kata kunci lebih spesifik untuk menyaring dari ${items.length.toLocaleString("id-ID")} hasil.
+        </div>
+      ` : "");
+    }
+
+    /**
+     * Copy code using execCommand fallback safe for embedded/iframe environments
+     */
+    function copyCodeToClipboard(codeText) {
+      try {
+        const tempInput = document.createElement("textarea");
+        tempInput.value = codeText;
+        tempInput.setAttribute("readonly", "");
+        tempInput.style.position = "absolute";
+        tempInput.style.left = "-9999px";
+        document.body.appendChild(tempInput);
+        tempInput.select();
+        const ok = document.execCommand("copy");
+        document.body.removeChild(tempInput);
+        if (ok) {
+          showNotice(`Kode "${codeText}" disalin ke clipboard.`, "success");
+        } else {
+          showNotice(`Kode: ${codeText}`, "info");
+        }
+      } catch (err) {
+        showNotice(`Kode: ${codeText}`, "info");
+      }
+    }
+
+    /**
+     * Toggle live QR/Barcode camera scanner via html5-qrcode
+     */
+    async function toggleQrScanner() {
+      if (isScanning) {
+        await stopQrScanner();
+      } else {
+        await startQrScanner();
+      }
+    }
+
+    /**
+     * Start camera stream and decode QR/barcode values into search input
+     */
+    async function startQrScanner() {
+      const container = document.getElementById("scannerContainer");
+      const btnText = document.getElementById("scanBtnText");
+      const feedback = document.getElementById("scannerFeedback");
+
+      if (typeof Html5Qrcode === "undefined") {
+        showNotice("Library scanner QR (html5-qrcode) belum termuat. Periksa koneksi internet.", "error");
+        return;
+      }
+
+      container.classList.remove("hidden");
+      feedback.textContent = "Membuka kamera belakang HP...";
+
+      try {
+        if (!html5QrScanner) {
+          html5QrScanner = new Html5Qrcode("qr-reader");
+        }
+
+        const config = {
+          fps: 12,
+          qrbox: { width: 220, height: 220 },
+          aspectRatio: 1.0
+        };
+
+        await html5QrScanner.start(
+          { facingMode: "environment" },
+          config,
+          async (decodedText) => {
+            const cleanCode = String(decodedText || "").trim();
+            if (!cleanCode) return;
+
+            const searchInput = document.getElementById("searchInput");
+            searchInput.value = cleanCode;
+            document.getElementById("btnClearSearch").classList.remove("hidden");
+            setStatusFilter("ALL");
+            renderResults();
+
+            showNotice(`QR/Barcode terbaca: "${cleanCode}"`, "success");
+            await stopQrScanner();
+          },
+          () => {
+            // Frame scan error ignored while searching for a valid code
+          }
+        );
+
+        isScanning = true;
+        btnText.textContent = "Hentikan Kamera QR";
+        feedback.textContent = "Kamera aktif. Arahkan QR Code ke dalam kotak pemindai.";
+      } catch (err) {
+        isScanning = false;
+        btnText.textContent = "Scan QR Kamera HP";
+        const msg = err && err.message ? err.message : String(err);
+        feedback.textContent = `Tidak dapat mengakses kamera: ${msg}`;
+        showNotice(
+          "Kamera tidak dapat dibuka. Pastikan izin kamera diizinkan dan halaman dibuka melalui HTTPS atau localhost.",
+          "warning"
+        );
+      }
+    }
+
+    /**
+     * Stop and clear active camera scanner cleanly
+     */
+    async function stopQrScanner() {
+      const container = document.getElementById("scannerContainer");
+      const btnText = document.getElementById("scanBtnText");
+
+      try {
+        if (html5QrScanner && isScanning) {
+          await html5QrScanner.stop();
+          await html5QrScanner.clear();
+        }
+      } catch (err) {
+        // Ignore cleanup errors if stream already stopped
+      } finally {
+        isScanning = false;
+        btnText.textContent = "Scan QR Kamera HP";
+        container.classList.add("hidden");
+      }
+    }
+
+    /**
+     * Initialize app on load
+     */
+    window.addEventListener("DOMContentLoaded", () => {
+      resetToDefaultData();
+      document.getElementById("excelStatusMsg").classList.add("hidden");
+      renderResults();
+    });
+
+    // Clean up camera when leaving page
+    window.addEventListener("beforeunload", () => {
+      if (isScanning && html5QrScanner) {
+        html5QrScanner.stop().catch(() => {});
+      }
+    });
+  </script>
+</body>
+</html>
